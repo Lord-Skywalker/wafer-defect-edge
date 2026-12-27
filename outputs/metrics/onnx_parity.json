@@ -1,0 +1,25 @@
+{
+  "tau": 1.0,
+  "calibration_method": "bayes_prior_log_weight",
+  "val_samples": 17293,
+  "raw_val_acc": 0.9758861967269994,
+  "raw_val_macro_f1": 0.8835608036869197,
+  "calibrated_val_acc": 0.9810327878332273,
+  "calibrated_val_macro_f1": 0.9084746356176213,
+  "cam_wrapper_max_logit_diff": 3.814697265625e-06,
+  "wafer_edge_onnx": {
+    "path": "outputs/onnx/wafer_edge.onnx",
+    "opset": 18,
+    "samples": 17293,
+    "top1_agreement": 1.0,
+    "max_abs_logit_diff": 1.1444091796875e-05
+  },
+  "wafer_edge_cam_onnx": {
+    "path": "outputs/onnx/wafer_edge_cam.onnx",
+    "opset": 18,
+    "samples": 256,
+    "top1_agreement": 1.0,
+    "max_abs_logit_diff": 4.76837158203125e-06,
+    "max_abs_cam_diff": 1.9073486328125e-05
+  }
+}

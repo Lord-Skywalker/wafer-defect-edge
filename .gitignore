@@ -1,0 +1,48 @@
+# Datasets (raw WM-811K pickle & processed 64x64 arrays)
+data/
+
+# Local Python virtual environments
+.venv/
+venv/
+wafer-venv/
+
+# Logs
+*.log
+
+# Model checkpoints & device-specific TensorRT engines
+*.pt
+*.engine
+outputs/checkpoints/
+outputs/trt/
+
+# ONNX exports (reproducible; ~7.8 MB FP32, ~4.0 MB FP16 each)
+outputs/onnx/
+
+# One-off preprocessing sanity images
+outputs/check/
+
+# Python & tooling caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+.DS_Store
+
+# Trackable artifacts:
+# - scripts/
+# - requirements-wsl.txt
+# - AGENTS.md
+# - outputs/metrics/*.json
+# - outputs/metrics/trt_benchmark.png
+# - outputs/metrics/val_cam_gallery_v2.png
+# - outputs/metrics/test_cm.png
+# - outputs/metrics/test_errors.png
+# - outputs/metrics/spc_drift_monitor_v2.png
+
+# Superseded v1 artifacts (kept locally on disk, omitted from README)
+outputs/metrics/spc_drift_monitor.png
+outputs/metrics/spc_report.json
+outputs/metrics/baseline_val_cm.png
+outputs/metrics/val_cam_gallery.png

@@ -1,0 +1,127 @@
+# wafer-defect-edge
+
+End-to-end wafer defect classification, native Forward-Pass CAM localization, Bayesian prior de-biasing, TensorRT 11.5 FP16 deployment, and SPC lot-level drift monitoring on WM-811K (`64×64` square-padded 3-channel binary maps across 9 classes, split strictly by `lot_name` with zero lot leakage). The backbone (**WaferEdgeCNN**, `1,940,073` params) uses a `3→32` stride-1 stem (no max-pool) to preserve thin 1-pixel `Scratch` defects, 4 residual stages ending at `192 × 8 × 8`, and a single `GAP → Linear(192, 9)` head refactored identically into a `1×1` conv for single-pass `8×8` Forward-Pass CAM in C++/TensorRT.
+
+---
+
+## Key Results — Locked One-Shot Test Set (`17,296` wafers)
+
+`baseline_best.pt` was selected strictly on validation Macro-F1 (epoch `22`, val Macro-F1 `0.8836` raw → `0.9085` after `tau=1.0` bias folding). The test split was evaluated once after all modeling, calibration, and TensorRT export steps were frozen.
+
+| Model | Acc | Macro-P | Macro-R | Macro-F1 | Weighted-F1 | `none` FP | NLL | Brier | ECE (15b) | Top-1 Agree vs. Cal FP32 | Max \|Δ logit\| |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `baseline_best.pt` (raw FP32) | 0.9740 | 0.8324 | 0.9180 | 0.8715 | 0.9748 | 259 | 0.0686 | 0.0372 | 0.0040 | — | — |
+| `baseline_calibrated.pt` (`tau=1.0` FP32) | 0.9801 | 0.9049 | 0.8947 | 0.8985 | 0.9797 | 89 | 0.0537 | 0.0289 | 0.0041 | 1.00000 | 0.00 |
+| `wafer_edge_fp16.engine` (TRT FP16) | 0.9801 | 0.9049 | 0.8947 | 0.8985 | 0.9797 | 89 | 0.0537 | 0.0289 | 0.0041 | 1.00000 | 1.84e-2 |
+| `wafer_edge_cam_fp16.engine` (TRT FP16) | 0.9801 | 0.9051 | 0.8947 | 0.8986 | 0.9797 | 88 | 0.0537 | 0.0289 | 0.0040 | 0.99994 | 2.74e-2 |
+
+Subtracting `tau * log(class_weights)` (`tau=1.0`, `bayes_prior_log_weight`) from the final `Linear` bias cuts `none` false positives from `259 → 89` (−65.6%), raises test Macro-F1 from `0.8715 → 0.8985` (+2.70 pts), and lowers NLL (`0.0686 → 0.0537`) and Brier (`0.0372 → 0.0289`).
+
+### Per-Class Test Report (`wafer_edge_fp16.engine`)
+
+| Class | Precision | Recall | F1-score | Support |
+| --- | ---: | ---: | ---: | ---: |
+| `none` | 0.9899 | 0.9940 | 0.9919 | 14,744 |
+| `Edge-Ring` | 0.9646 | 0.9866 | 0.9755 | 968 |
+| `Edge-Loc` | 0.8786 | 0.8227 | 0.8498 | 519 |
+| `Center` | 0.9499 | 0.9277 | 0.9387 | 429 |
+| `Loc` | 0.8726 | 0.7632 | 0.8143 | 359 |
+| `Scratch` | 0.8288 | 0.7731 | 0.8000 | 119 |
+| `Random` | 0.8737 | 0.9540 | 0.9121 | 87 |
+| `Donut` | 0.8571 | 0.9643 | 0.9076 | 56 |
+| `Near-full` | 0.9286 | 0.8667 | 0.8966 | 15 |
+| **Macro avg** | **0.9049** | **0.8947** | **0.8985** | **17,296** |
+| **Weighted avg** | **0.9796** | **0.9801** | **0.9797** | **17,296** |
+
+---
+
+## Inference & Latency Benchmarks
+
+Measured on **NVIDIA GeForce RTX 3050 Laptop GPU (4 GB)** under **WSL2 Ubuntu 24.04** (`torch 2.16.0+cu132`, `tensorrt 11.5.0.63`, `onnx 1.24.0`, `onnxruntime 1.32.0`, warmup `50`, timed `300`; ORT CPU uses `10/30` for `b=1, 32` and `2/10` for `b=256`).
+
+![Benchmark Summary](outputs/metrics/trt_benchmark.png)
+
+### Steady-State Pure Inference (pre-allocated GPU/CPU buffers, no H2D or `uint8→3ch`)
+
+| Runtime | Engine Size | Batch=1 p50 (ms) | Batch=32 p50 (ms) | Batch=256 p50 (ms) | Batch=256 wafers/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ort_cpu_fp32` | — | 2.917 | 72.281 | 618.031 | 400 |
+| `pytorch_fp32_cuda` | — | 3.867 | 11.820 | 98.845 | 2,580 |
+| `pytorch_fp16_cuda` | — | 4.837 | 7.491 | 53.905 | 4,748 |
+| `wafer_edge_fp32` (TRT) | 9.41 MB | 1.378 | 7.510 | 57.448 | 4,438 |
+| `wafer_edge_tf32` (TRT) | 9.28 MB | 1.018 | 6.420 | 49.463 | 5,169 |
+| `wafer_edge_fp16` (TRT) | **3.99 MB** | **0.492** | **2.183** | **15.814** | **16,185** |
+| `wafer_edge_cam_fp32` (TRT) | 9.39 MB | 1.182 | 7.274 | 56.257 | 4,549 |
+| `wafer_edge_cam_fp16` (TRT) | **3.99 MB** | **0.449** | **2.111** | **15.494** | **16,518** |
+
+### Full End-to-End Synchronized Path (pinned host `uint8` → async H2D → GPU 3-ch FP16 → TRT `execute_async_v3` → async D2H → sync)
+
+| Variant | Batch=1 p50 / p95 (ms) | Batch=32 p50 / p95 (ms) | Batch=256 p50 / p95 (ms) | Batch=256 wafers/s |
+| --- | ---: | ---: | ---: | ---: |
+| `wafer_edge_fp16` (logits D2H) | 0.942 / 1.690 | 2.369 / 2.672 | 15.756 / 16.061 | 16,222 |
+| `wafer_edge_cam_fp16` (logits D2H) | 0.819 / 1.075 | 2.351 / 2.573 | 15.542 / 15.821 | 16,446 |
+| `wafer_edge_cam_fp16_with_cam_d2h` (logits + CAM D2H) | 0.752 / 1.103 | 2.487 / 3.091 | 15.579 / 15.951 | 16,441 |
+
+**ONNX & TensorRT parity (`val`, `17,293` wafers):** both FP32 ONNX exports matched PyTorch FP32 (`1.00000` top-1 agreement, max `|Δ logit|` `1.14e-5` on `wafer_edge.onnx`, `4.77e-6` on `wafer_edge_cam.onnx`). All 5 TensorRT engines achieved `1.00000` top-1 agreement on `val` (`wafer_edge_fp16` max `|Δ logit| = 1.82e-2`; `wafer_edge_cam_fp16` max `|Δ logit| = 2.37e-2`, max `|Δ CAM| = 7.33e-2` on 256 wafers).
+
+---
+
+## Explainability & Error Analysis
+
+### Wafer-Masked Forward-Pass CAM Gallery (`val`, `wafer_edge_cam_fp16.engine`)
+
+![Validation CAM Gallery](outputs/metrics/val_cam_gallery_v2.png)
+
+**`Center` CAM ring finding (read-only diagnostic on `val`):** Across all `398` correctly classified `val` `Center` wafers, **99.0% (`394/398`)** had their Forward-Pass CAM peak in the outer zone (`r > 0.4R`), and only **1.0% (`4/398`)** peaked inside `r ≤ 0.4R`. Mean CAM activation was higher on passing dies (`11.91`) than on defect dies (`10.84`). Because the model has a wide receptive field at `8×8`, it uses the intact ring of passing outer dies as a shortcut to separate `Center` from `Near-full` rather than placing the peak on the center cluster itself.
+
+### Test Confusion Matrix & Top-9 Highest-Confidence Misclassifications
+
+![Test Confusion Matrix](outputs/metrics/test_cm.png)
+
+![Test Failure-Mode Gallery](outputs/metrics/test_errors.png)
+
+**8 of the 9** highest-confidence test misclassifications are sparse/ambiguous defect maps predicted as `none` (`4 × Loc`, `2 × Edge-Loc`, `1 × Center`, `1 × Scratch` → `none`, all `p > 99.4%`). The remaining error is a `none → Edge-Loc` case (`p = 99.4%`).
+
+---
+
+## SPC Lot-Level Defect-Rate Drift Monitoring
+
+![SPC Drift Monitor v2](outputs/metrics/spc_drift_monitor_v2.png)
+
+- **Real `lot_name` overdispersion:** `val` has `1,074` lots (`702` with `n ≥ 10`, median `23`, mean `16.1`, max `25`); `test` has `1,077` lots (`706` with `n ≥ 10`, median `23`, mean `16.1`, max `25`). Real fab lots violate i.i.d. assumptions due to between-lot clustering (`mean(z²) = 10.79`, global `std(z) = 3.24` on `val`).
+- **Laney $p'$-chart behavior:** `val`-calibrated moving-range `sigma_z = 1.125` (`MR/1.128`) is substantially smaller than global `std(z) = 3.244` because contiguous runs of `0%` (or `100%`) defect lots suppress moving ranges. Both naive binomial and Laney $p'$-charts clipped LCL to `0%` and produced the same upper out-of-control rate (`7.93%`) on held-out `test` lots (`n ≥ 10`).
+
+### Stationary `n = 200` Window Monte Carlo (`200` trials, `max_windows = 100`, val-derived limits)
+
+Baseline `p_bar_val = 14.59%`, p-chart `UCL = 22.08%`, EWMA `λ = 0.3`, `L = 3.0`. Note that the capped in-control `ARL_0` (`93.8` windows) reflects the finite `max_windows = 100` simulation cap; empirical per-window false-alarm rates are `0.160%` (p-chart, `1/FAR ≈ 625`) and `0.145%` (EWMA, `1/FAR ≈ 690`).
+
+| Shift (`Edge-Ring`/`Scratch`) | Target Rate | p-chart `ARL_1` (mean / med) | p-chart ≤ 10w | EWMA `ARL_1` (mean / med) | EWMA ≤ 10w |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `+0%` (in-control) | 14.59% | `ARL_0` 93.8 (capped) | — | `ARL_0` 93.8 (capped) | — |
+| `+2%` | 16.59% | 31.3 / 24.0 | 25.0% | **10.0 / 8.0** | **64.5%** |
+| `+5%` | 19.59% | 4.2 / 3.0 | 93.5% | **2.5 / 2.0** | **100.0%** |
+| `+10%` | 24.59% | 1.2 / 1.0 | 100.0% | **1.2 / 1.0** | **100.0%** |
+
+---
+
+## Engineering Log / Lessons Learned
+
+1. **`BatchNorm2d` running-stat drift during `eval()`:** Early raw `eval()` accuracy collapsed sharply (e.g., `0.492` at epoch 2 in `raw_val_acc`) because batch-level variance under D4 augmentation and class-imbalanced weighting drifted the EMA buffers. Adding exact cumulative FP32 `recalibrate_bn` (`momentum=None` over a fixed unaugmented 20,480-sample `train` subset) before validation and checkpointing stabilized validation accuracy and Macro-F1 immediately.
+2. **GPU-resident training speedup:** Moving `train` and `val` `uint8` maps onto GPU once, switching to `channels_last` with `cudnn.benchmark = True`, replacing the masked `D4` loop (which caused 8 GPU→CPU syncs/batch) with three vectorized `torch.where` ops, and accumulating loss in a GPU `float64` scalar cut epoch time to ~83 s on an RTX 3050 Laptop GPU.
+3. **TensorRT 11.5 strongly-typed API:** TensorRT 11.5 removes legacy `BuilderFlag.FP16` and `IInt8EntropyCalibrator2` APIs. FP16 engines are built cleanly by fusing `Conv2d + BatchNorm2d` pairs in FP32 (`fuse_conv_bn_eval`, verified `< 1e-4`), exporting self-contained inline-weight FP16 ONNX graphs (opset `18`), reading tensor I/O metadata dynamically, and executing via `execute_async_v3`.
+
+---
+
+## Reproducibility (WSL2 Ubuntu 24.04)
+
+```bash
+cd /mnt/d/agy2-projects/wafer-defect-edge
+~/wafer-venv/bin/python scripts/train_baseline.py
+~/wafer-venv/bin/python scripts/calibrate_and_export.py
+~/wafer-venv/bin/python scripts/build_and_bench_trt.py
+~/wafer-venv/bin/python scripts/eval_e2e_and_visuals.py
+~/wafer-venv/bin/python scripts/final_eval_and_spc.py
+~/wafer-venv/bin/python scripts/fix_spc_monitor.py
+```
+
+Environment dependencies for WSL2 are pinned in `requirements-wsl.txt`. All ML/training/evaluation Python commands must run in WSL2 using `~/wafer-venv/bin/python` (see [AGENTS.md](AGENTS.md)).
