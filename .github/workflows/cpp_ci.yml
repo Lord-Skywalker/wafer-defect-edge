@@ -29,8 +29,46 @@ jobs:
           cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT="${ONNXRUNTIME_ROOT}"
           cmake --build cpp/build --parallel
 
-      - name: Run C++ vs Python ORT parity verification
+      - name: Run C++ vs Python ORT FP32 parity verification
         run: |
           ./cpp/build/wafer_infer \
             --model outputs/onnx/wafer_edge_cam.onnx \
             --fixture cpp/fixtures/test_9wafers.bin
+
+      - name: Run C++ INT8 verification & JSONL telemetry check
+        run: |
+          ./cpp/build/wafer_infer \
+            --model outputs/onnx/wafer_edge_cam_int8.onnx \
+            --fixture cpp/fixtures/test_9wafers.bin \
+            --skip-diff-check \
+            --quarantine-thresh 0.75 \
+            --telemetry-out /tmp/telemetry_int8.jsonl
+          python3 -c '
+          import json
+          with open("/tmp/telemetry_int8.jsonl") as f:
+              lines = [l.strip() for l in f if l.strip()]
+          assert len(lines) == 9, f"Expected 9 JSONL lines, got {len(lines)}"
+          for row in (json.loads(l) for l in lines):
+              for k in ("wafer_idx", "lot_id", "pred_class", "confidence", "latency_ms", "quarantined", "cam_peak"):
+                  assert k in row, f"Missing key: {k}"
+              if row["pred_class"] == "none" and not row["quarantined"]:
+                  assert "cam_8x8" not in row
+              else:
+                  assert "cam_8x8" in row and len(row["cam_8x8"]) == 8
+          print("Validated 9 JSONL telemetry records.")
+          '
+
+      - name: Build offline multi-stage edge Docker image
+        run: docker build -t wafer-edge:ci .
+
+      - name: Verify FP32 container offline (--network none)
+        run: |
+          docker run --rm --network none wafer-edge:ci
+
+      - name: Verify INT8 container offline (--network none)
+        run: |
+          docker run --rm --network none wafer-edge:ci \
+            --model /app/models/wafer_edge_cam_int8.onnx \
+            --fixture /app/fixtures/test_9wafers.bin \
+            --skip-diff-check \
+            --quarantine-thresh 0.75

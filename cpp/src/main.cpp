@@ -11,6 +11,7 @@
 #include <iostream>
 #include <numeric>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -43,9 +44,12 @@ struct FixtureData {
 struct Args {
     std::string model_path;
     std::string fixture_path;
+    std::string telemetry_out;
     bool bench = false;
+    bool skip_diff_check = false;
     int threads = 0;
     float tol = 1e-4f;
+    float quarantine_thresh = 0.75f;
 };
 
 Args parse_args(int argc, char** argv) {
@@ -56,16 +60,23 @@ Args parse_args(int argc, char** argv) {
             args.model_path = argv[++i];
         } else if (flag == "--fixture" && i + 1 < argc) {
             args.fixture_path = argv[++i];
+        } else if (flag == "--telemetry-out" && i + 1 < argc) {
+            args.telemetry_out = argv[++i];
         } else if (flag == "--bench") {
             args.bench = true;
+        } else if (flag == "--skip-diff-check") {
+            args.skip_diff_check = true;
         } else if (flag == "--threads" && i + 1 < argc) {
             args.threads = std::stoi(argv[++i]);
         } else if (flag == "--tol" && i + 1 < argc) {
             args.tol = std::stof(argv[++i]);
+        } else if (flag == "--quarantine-thresh" && i + 1 < argc) {
+            args.quarantine_thresh = std::stof(argv[++i]);
         } else if (flag == "--help" || flag == "-h") {
             std::cout
-                << "Usage: wafer_infer --model <path> [--fixture <path>] "
-                << "[--bench] [--threads N] [--tol FLOAT]\n";
+                << "Usage: wafer_infer --model <path> [--fixture <path>] [--bench] "
+                << "[--threads N] [--tol FLOAT] [--quarantine-thresh FLOAT] "
+                << "[--telemetry-out PATH] [--skip-diff-check]\n";
             std::exit(0);
         } else {
             throw std::runtime_error("Unknown or incomplete argument: " + flag);
@@ -154,7 +165,10 @@ double percentile(std::vector<double> vals, double q) {
     return vals[lo] * (1.0 - frac) + vals[hi] * frac;
 }
 
-int run_fixture_check(Ort::Session& session, const FixtureData& fx, float tol) {
+int run_fixture_check(
+    Ort::Session& session,
+    const FixtureData& fx,
+    const Args& args) {
     const size_t n = fx.header.n_samples;
     const size_t h = fx.header.height;
     const size_t w = fx.header.width;
@@ -190,12 +204,17 @@ int run_fixture_check(Ort::Session& session, const FixtureData& fx, float tol) {
 
     const std::array<const char*, 1> in_names{"input"};
     const std::array<const char*, 2> out_names{"logits", "cam"};
+    const auto t0 = std::chrono::steady_clock::now();
     session.Run(
         Ort::RunOptions{nullptr},
         in_names.data(), &in_tensor, in_names.size(),
         out_names.data(), out_tensors.data(), out_tensors.size());
+    const auto t1 = std::chrono::steady_clock::now();
+    const double per_wafer_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / static_cast<double>(n);
 
-    std::cout << "\n=== C++ vs Python ORT Fixture Parity (tol=" << tol << ") ===\n";
+    std::cout << "\n=== C++ vs Python ORT Fixture Parity (tol=" << args.tol
+              << (args.skip_diff_check ? ", skip-diff-check=true" : "") << ") ===\n";
     std::cout << std::left
               << std::setw(4) << "Idx" << " | "
               << std::setw(10) << "True" << " | "
@@ -205,7 +224,19 @@ int run_fixture_check(Ort::Session& session, const FixtureData& fx, float tol) {
               << std::setw(10) << "MaxCAMDiff" << "\n";
     std::cout << std::string(68, '-') << "\n";
 
+    std::ofstream telemetry_fs;
+    if (!args.telemetry_out.empty()) {
+        telemetry_fs.open(args.telemetry_out, std::ios::out | std::ios::trunc);
+        if (!telemetry_fs) {
+            throw std::runtime_error("Failed to open telemetry output: " + args.telemetry_out);
+        }
+    }
+
     size_t matches = 0;
+    size_t auto_accepted = 0;
+    size_t quarantined_count = 0;
+    size_t clean_cam_omitted = 0;
+    size_t jsonl_bytes = 0;
     float global_max_logit = 0.0f;
     float global_max_cam = 0.0f;
 
@@ -231,13 +262,29 @@ int run_fixture_check(Ort::Session& session, const FixtureData& fx, float tol) {
 
         global_max_logit = std::max(global_max_logit, max_logit_diff);
         global_max_cam = std::max(global_max_cam, max_cam_diff);
-        if (pred == ref_pred) {
+
+        const bool top1_ok = args.skip_diff_check
+                                 ? (static_cast<int32_t>(pred) == fx.labels[i])
+                                 : (pred == ref_pred);
+        if (top1_ok) {
             ++matches;
         }
 
-        const float conf_pct = softmax_conf(l_got, c, pred) * 100.0f;
+        const float conf = softmax_conf(l_got, c, pred);
+        const float conf_pct = conf * 100.0f;
+        const bool quarantined = (conf < args.quarantine_thresh);
+        if (quarantined) {
+            ++quarantined_count;
+        } else {
+            ++auto_accepted;
+        }
+
         const char* true_name = (fx.labels[i] >= 0 && fx.labels[i] < 9) ? kClassNames[fx.labels[i]] : "?";
         const char* pred_name = (pred < 9) ? kClassNames[pred] : "?";
+        const bool include_cam = (std::strcmp(pred_name, "none") != 0) || quarantined;
+        if (!include_cam) {
+            ++clean_cam_omitted;
+        }
 
         std::cout << std::left
                   << std::setw(4) << i << " | "
@@ -246,9 +293,68 @@ int run_fixture_check(Ort::Session& session, const FixtureData& fx, float tol) {
                   << std::right << std::fixed << std::setprecision(2) << std::setw(6) << conf_pct << "% | "
                   << std::scientific << std::setprecision(2) << std::setw(12) << max_logit_diff << " | "
                   << std::setw(10) << max_cam_diff << "\n";
+
+        if (telemetry_fs.is_open()) {
+            const float* pred_cam = cm_got + pred * (ch * cw);
+            size_t peak_r = 0;
+            size_t peak_c = 0;
+            float peak_v = pred_cam[0];
+            for (size_t r = 0; r < ch; ++r) {
+                for (size_t col = 0; col < cw; ++col) {
+                    const float v = pred_cam[r * cw + col];
+                    if (v > peak_v) {
+                        peak_v = v;
+                        peak_r = r;
+                        peak_c = col;
+                    }
+                }
+            }
+
+            std::ostringstream line;
+            line << std::fixed
+                 << "{\"wafer_idx\":" << i
+                 << ",\"lot_id\":\"LOT-0001\""
+                 << ",\"pred_class\":\"" << pred_name << "\""
+                 << ",\"confidence\":" << std::setprecision(6) << conf
+                 << ",\"latency_ms\":" << std::setprecision(4) << per_wafer_ms
+                 << ",\"quarantined\":" << (quarantined ? "true" : "false")
+                 << ",\"cam_peak\":[" << peak_r << "," << peak_c << "]";
+
+            if (include_cam) {
+                line << ",\"cam_8x8\":[";
+                line << std::setprecision(5);
+                for (size_t r = 0; r < ch; ++r) {
+                    if (r > 0) line << ",";
+                    line << "[";
+                    for (size_t col = 0; col < cw; ++col) {
+                        if (col > 0) line << ",";
+                        line << pred_cam[r * cw + col];
+                    }
+                    line << "]";
+                }
+                line << "]";
+            }
+            line << "}\n";
+            const std::string s = line.str();
+            telemetry_fs << s;
+            jsonl_bytes += s.size();
+        }
     }
 
-    const bool ok = (matches == n) && (global_max_logit < tol) && (global_max_cam < tol);
+    if (telemetry_fs.is_open()) {
+        telemetry_fs.close();
+        std::cout << "\nTelemetry summary (" << args.telemetry_out << "): "
+                  << "Auto-accepted: " << auto_accepted
+                  << " | Quarantined (< " << std::fixed << std::setprecision(2) << args.quarantine_thresh
+                  << "): " << quarantined_count
+                  << " | JSONL bytes: " << jsonl_bytes
+                  << " | Clean-wafer CAM omitted: " << clean_cam_omitted << "\n";
+    }
+
+    const bool diff_ok = args.skip_diff_check
+                             ? true
+                             : ((global_max_logit < args.tol) && (global_max_cam < args.tol));
+    const bool ok = (matches == n) && diff_ok;
     std::cout << std::fixed << std::setprecision(2)
               << "\nTop-1 match: " << matches << "/" << n
               << " | Global max logit diff: " << std::scientific << global_max_logit
@@ -359,7 +465,7 @@ int main(int argc, char** argv) {
         int rc = 0;
         if (!args.fixture_path.empty()) {
             FixtureData fx = load_fixture(args.fixture_path);
-            rc = run_fixture_check(session, fx, args.tol);
+            rc = run_fixture_check(session, fx, args);
         }
         if (args.bench) {
             run_benchmark(session);

@@ -1,0 +1,267 @@
+{
+  "calibration_set": {
+    "split": "train",
+    "seed": 42,
+    "max_per_class": 112,
+    "total_samples": 1008,
+    "counts_by_class": {
+      "none": 112,
+      "Edge-Ring": 112,
+      "Edge-Loc": 112,
+      "Center": 112,
+      "Loc": 112,
+      "Scratch": 112,
+      "Random": 112,
+      "Donut": 112,
+      "Near-full": 112
+    }
+  },
+  "fp32_val_macro_f1": 0.9084746356176213,
+  "calibration_search": [
+    {
+      "name": "minmax",
+      "calibration_method": "MinMax",
+      "calibration_samples": 1008,
+      "calibration_batch_size": 16,
+      "nodes_to_exclude": [],
+      "val_macro_f1": 0.8900092769883334,
+      "val_acc": 0.9762331579251721,
+      "val_macro_f1_delta_vs_fp32": -0.018465358629287887
+    },
+    {
+      "name": "entropy",
+      "calibration_method": "Entropy",
+      "calibration_samples": 288,
+      "calibration_batch_size": 8,
+      "nodes_to_exclude": [],
+      "val_macro_f1": 0.890277249743865,
+      "val_acc": 0.9757705429942751,
+      "val_macro_f1_delta_vs_fp32": -0.0181973858737563
+    },
+    {
+      "name": "percentile",
+      "calibration_method": "Percentile",
+      "calibration_samples": 288,
+      "calibration_batch_size": 8,
+      "nodes_to_exclude": [],
+      "val_macro_f1": 0.895079759124412,
+      "val_acc": 0.977216214653328,
+      "val_macro_f1_delta_vs_fp32": -0.013394876493209362
+    },
+    {
+      "name": "percentile_excl_stem_cam",
+      "calibration_method": "Percentile",
+      "calibration_samples": 288,
+      "calibration_batch_size": 8,
+      "nodes_to_exclude": [
+        "node_Conv_295",
+        "node_Conv_334"
+      ],
+      "val_macro_f1": 0.9114797160113035,
+      "val_acc": 0.9814954027641242,
+      "val_macro_f1_delta_vs_fp32": 0.0030050803936821913
+    },
+    {
+      "name": "entropy_excl_stem_cam",
+      "calibration_method": "Entropy",
+      "calibration_samples": 288,
+      "calibration_batch_size": 8,
+      "nodes_to_exclude": [
+        "node_Conv_295",
+        "node_Conv_334"
+      ],
+      "val_macro_f1": 0.9087335348088682,
+      "val_acc": 0.9814954027641242,
+      "val_macro_f1_delta_vs_fp32": 0.0002588991912468863
+    }
+  ],
+  "selected_candidate": {
+    "name": "percentile_excl_stem_cam",
+    "calibration_method": "Percentile",
+    "calibration_samples": 288,
+    "calibration_batch_size": 8,
+    "nodes_to_exclude": [
+      "node_Conv_295",
+      "node_Conv_334"
+    ],
+    "val_macro_f1": 0.9114797160113035,
+    "val_acc": 0.9814954027641242,
+    "val_macro_f1_delta_vs_fp32": 0.0030050803936821913
+  },
+  "model_sizes_mb": {
+    "wafer_edge_cam_fp32_onnx": 7.483970642089844,
+    "wafer_edge_cam_fp16_engine": 3.9869956970214844,
+    "wafer_edge_cam_int8_onnx": 1.9794492721557617,
+    "wafer_edge_cam_int8_engine": 2.9108314514160156
+  },
+  "trt_int8_engine_inspector": {
+    "available": false,
+    "layer_counts_by_precision": {},
+    "num_layers": 0,
+    "error": "'str' object has no attribute 'get'"
+  },
+  "benchmarks": {
+    "trt_int8_pure_gpu": {
+      "1": {
+        "mean_ms": 1.6281321626901626,
+        "p50_ms": 1.6895999908447266,
+        "p95_ms": 2.140876877307892,
+        "p99_ms": 2.2364263415336607,
+        "wafers_per_sec": 614.200752810939
+      },
+      "32": {
+        "mean_ms": 1.6375837882359823,
+        "p50_ms": 1.6209919452667236,
+        "p95_ms": 1.7434335947036745,
+        "p99_ms": 2.0138671874999994,
+        "wafers_per_sec": 19540.984852122067
+      },
+      "256": {
+        "mean_ms": 11.644116411209106,
+        "p50_ms": 11.637696266174316,
+        "p95_ms": 11.808819437026978,
+        "p99_ms": 11.958670063018799,
+        "wafers_per_sec": 21985.352169234917
+      }
+    },
+    "trt_int8_e2e": {
+      "1": {
+        "mean_ms": 1.0266869899593682,
+        "p50_ms": 0.9112160041695461,
+        "p95_ms": 1.5245128994138217,
+        "p99_ms": 3.6831130194332173,
+        "wafers_per_sec": 974.0066931593002
+      },
+      "32": {
+        "mean_ms": 2.0730479769069157,
+        "p50_ms": 1.9407550025789533,
+        "p95_ms": 2.8151818016340258,
+        "p99_ms": 2.95953772503708,
+        "wafers_per_sec": 15436.208113111541
+      },
+      "256": {
+        "mean_ms": 11.885092776622818,
+        "p50_ms": 11.862590999953682,
+        "p95_ms": 12.117046953062527,
+        "p99_ms": 12.388744756171944,
+        "wafers_per_sec": 21539.587852737244
+      }
+    },
+    "ort_int8_cpu": {
+      "1": {
+        "mean_ms": 6.631042233736177,
+        "p50_ms": 6.649639501119964,
+        "p95_ms": 7.487254449006286,
+        "p99_ms": 7.846623954028473,
+        "wafers_per_sec": 150.80585596520362,
+        "warmup": 10,
+        "iters": 30
+      },
+      "256": {
+        "mean_ms": 1563.3177535004506,
+        "p50_ms": 1555.7368795016373,
+        "p95_ms": 1632.0053909010312,
+        "p99_ms": 1643.5065477825992,
+        "wafers_per_sec": 163.75429718416885,
+        "warmup": 2,
+        "iters": 10
+      }
+    }
+  },
+  "test_audit": {
+    "test_samples": 17296,
+    "fp32_calibrated_macro_f1_ref": 0.8984809040183952,
+    "trt_int8": {
+      "accuracy": 0.9799375578168362,
+      "macro_f1": 0.8978148926066507,
+      "macro_recall": 0.8938653527042296,
+      "per_class_recall": {
+        "none": 0.9940992946283234,
+        "Edge-Ring": 0.9855371900826446,
+        "Edge-Loc": 0.8188824662813102,
+        "Center": 0.9277389277389277,
+        "Loc": 0.7604456824512534,
+        "Scratch": 0.773109243697479,
+        "Random": 0.9540229885057471,
+        "Donut": 0.9642857142857143,
+        "Near-full": 0.8666666666666667
+      },
+      "none_fp_count": 87,
+      "calibration": {
+        "nll": 0.05355481430888176,
+        "brier_score": 0.02882138976911816,
+        "ece_15bins": 0.004098832410838589
+      }
+    },
+    "ort_int8": {
+      "accuracy": 0.9803422756706753,
+      "macro_f1": 0.898657394965225,
+      "macro_recall": 0.8927404698288439,
+      "per_class_recall": {
+        "none": 0.9947097124253934,
+        "Edge-Ring": 0.9855371900826446,
+        "Edge-Loc": 0.8188824662813102,
+        "Center": 0.9254079254079254,
+        "Loc": 0.7604456824512534,
+        "Scratch": 0.7647058823529411,
+        "Random": 0.9540229885057471,
+        "Donut": 0.9642857142857143,
+        "Near-full": 0.8666666666666667
+      },
+      "none_fp_count": 78,
+      "calibration": {
+        "nll": 0.05383165180683136,
+        "brier_score": 0.028899686214797486,
+        "ece_15bins": 0.004115647861215413
+      }
+    },
+    "ort_vs_trt_int8_top1_agreement": 0.9989014801110083,
+    "ort_vs_trt_int8_max_abs_logit_diff": 0.9070861339569092
+  },
+  "comparison_table": [
+    {
+      "name": "FP32 ONNX (ORT)",
+      "size_mb": 7.483970642089844,
+      "b1_p50_ms": 2.917378002166515,
+      "b256_wps": 400.3420138709655,
+      "macro_f1": 0.8984809040183952,
+      "f1_delta": 0.0,
+      "rec_sdn": "77.3/96.4/86.7%",
+      "nll": 0.053699661046266556,
+      "none_fp": 89
+    },
+    {
+      "name": "TRT FP16 (CAM)",
+      "size_mb": 3.9869956970214844,
+      "b1_p50_ms": 0.4488479942083359,
+      "b256_wps": 16517.69289297939,
+      "macro_f1": 0.8985787351807334,
+      "f1_delta": 9.783116233819111e-05,
+      "rec_sdn": "77.3/96.4/86.7%",
+      "nll": 0.05370002239942551,
+      "none_fp": 88
+    },
+    {
+      "name": "ORT QDQ INT8 (CPU)",
+      "size_mb": 1.9794492721557617,
+      "b1_p50_ms": 6.649639501119964,
+      "b256_wps": 163.75429718416885,
+      "macro_f1": 0.898657394965225,
+      "f1_delta": 0.00017649094682981037,
+      "rec_sdn": "76.5/96.4/86.7%",
+      "nll": 0.05383165180683136,
+      "none_fp": 78
+    },
+    {
+      "name": "TRT INT8 (CAM)",
+      "size_mb": 2.9108314514160156,
+      "b1_p50_ms": 1.6895999908447266,
+      "b256_wps": 21985.352169234917,
+      "macro_f1": 0.8978148926066507,
+      "f1_delta": -0.0006660114117444937,
+      "rec_sdn": "77.3/96.4/86.7%",
+      "nll": 0.05355481430888176,
+      "none_fp": 87
+    }
+  ]
+}

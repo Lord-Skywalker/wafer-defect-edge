@@ -1,0 +1,8 @@
+.git/
+data/
+outputs/checkpoints/
+outputs/trt/
+outputs/plots/
+cpp/build/
+__pycache__/
+*.pyc

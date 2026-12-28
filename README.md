@@ -114,11 +114,34 @@ Baseline `p_bar_val = 14.59%`, p-chart `UCL = 22.08%`, EWMA `λ = 0.3`, `L = 3.0
 
 ---
 
+## Calibrated INT8 Post-Training Quantization
+
+`scripts/quantize_and_bench_int8.py` runs leakage-free, balanced `train`-only calibration (`1,008` wafers for `MinMax`; `288` wafers = `32/class` for `Entropy` / `Percentile 99.99%`, zero `val`/`test` leakage) using TensorRT 11.5 `STRONGLY_TYPED`-compatible symmetric signed `Q/DQ` (`QuantizeBias=False`, `DedicatedQDQPair=True`). Full results are saved in [int8_quant_eval.json](outputs/metrics/int8_quant_eval.json).
+
+- **Sensitive-layer finding:** Full-graph INT8 dropped `val` Macro-F1 by `-1.34%` to `-1.85%`. Keeping only the two boundary layers in FP32 (the 3-channel binary stem `node_Conv_295` and final CAM head `node_Conv_334`) with `99.99%` Percentile calibration recovered full accuracy.
+
+### Held-Out Test Comparison (`17,296` wafers)
+
+| Runtime | Size (MB) | b=1 p50 (ms) | b=256 (wafers/s) | Macro-F1 (Δ vs. FP32) | Scr / Don / NF Recall | NLL | `none` FP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FP32 ONNX (ORT) | 7.48 | 2.917 | 400.3 | 0.8985 (ref) | 77.3 / 96.4 / 86.7% | 0.0537 | 89 |
+| TRT FP16 (CAM) | 3.99 | **0.449** (0.819 E2E) | 16,517.7 | 0.8986 (+0.0001) | 77.3 / 96.4 / 86.7% | 0.0537 | 88 |
+| ORT QDQ INT8 (CPU) | **1.98** (3.8× smaller) | 6.339 (C++) | 170.4 (C++) | **0.8987** (+0.0002) | 76.5 / 96.4 / 86.7% | 0.0538 | **78** |
+| TRT INT8 (CAM) | 2.91 | 1.690 (0.911 E2E) | **21,985.4** (21,539.6 E2E, +33% vs. FP16) | 0.8978 (−0.0007) | 77.3 / 96.4 / 86.7% | **0.0536** | 87 |
+
+> **Hardware note:** At `b=1` on GPU, FP16 wins latency because execution is launch/memory-bound and INT8 pays fixed Q/DQ overhead; at `b=256`, compute dominates and TensorRT INT8 pulls ahead by **+33%** (`21,985.4` vs. `16,517.7` w/s). On x86 CPUs without AVX-512 VNNI, Q/DQ INT8 runs slower than AVX2 FP32 despite the `3.8×` model size reduction.
+
+---
+
 ## Standalone C++17 Edge Runner (ONNX Runtime)
 
-A zero-Python, zero-PyTorch native C++17 binary (`cpp/src/main.cpp`, `cpp/CMakeLists.txt`) reads raw `(B, 64, 64)` `uint8` wafer maps, performs the exact `to_3ch_binary` encoding in C++, and executes the tracked `outputs/onnx/wafer_edge_cam.onnx` (`7.5 MB`, FP32) graph directly via ONNX Runtime (`CPUExecutionProvider`).
+A zero-Python, zero-PyTorch native C++17 binary (`cpp/src/main.cpp`, `cpp/CMakeLists.txt`) reads raw `(B, 64, 64)` `uint8` wafer maps, performs the exact `to_3ch_binary` encoding in C++, and executes `outputs/onnx/wafer_edge_cam.onnx` (`7.48 MB`, FP32) or `outputs/onnx/wafer_edge_cam_int8.onnx` (`1.98 MB`, Q/DQ INT8) directly via ONNX Runtime (`CPUExecutionProvider`).
 
 - **Fixture parity (`cpp/fixtures/test_9wafers.bin`, 9 held-out `test` wafers, one per class):** `9/9` top-1 match, `0.00e+00` max logit diff, and `0.00e+00` max CAM diff vs. Python ONNX Runtime.
+- **JSONL telemetry & quarantine routing:**
+  - `--quarantine-thresh <float>` (default `0.75`): routes wafers with top-1 calibrated confidence below threshold to `quarantined: true` for human-in-the-loop review.
+  - `--telemetry-out <path>`: writes one compact JSON object per wafer (`wafer_idx`, `lot_id`, `pred_class`, `confidence`, `latency_ms`, `quarantined`, `cam_peak`), omitting `cam_8x8` on auto-accepted clean (`none`) wafers (`~136`-byte payload) and attaching `cam_8x8` only for defective or quarantined wafers.
+  - `--skip-diff-check`: verifies 100% top-1 agreement (`Pred == True`) without enforcing the `1e-4` FP32 reference logit/CAM tolerance, allowing the same fixture to verify `wafer_edge_cam_int8.onnx`.
 
 | Batch | p50 (ms) | p95 (ms) | p99 (ms) | wafers/s |
 | ---: | ---: | ---: | ---: | ---: |
@@ -132,7 +155,14 @@ cmake --build cpp/build --parallel
 ./cpp/build/wafer_infer --model outputs/onnx/wafer_edge_cam.onnx --fixture cpp/fixtures/test_9wafers.bin --bench
 ```
 
-`.github/workflows/cpp_ci.yml` compiles and verifies fixture parity on clean Ubuntu on every push and pull request to `main`.
+### Offline Multi-Stage Edge Container (`Dockerfile`)
+
+```bash
+docker build -t wafer-edge .
+docker run --rm --network none wafer-edge
+```
+
+The 2-stage `ubuntu:24.04` image compiles `wafer_infer` in the builder stage and ships a minimal runtime containing only `libonnxruntime.so*`, `/app/wafer_infer`, both FP32 & INT8 ONNX models, and `test_9wafers.bin` (zero compiler, Python, or PyTorch). `.github/workflows/cpp_ci.yml` verifies both native C++ (FP32 parity + INT8 top-1 + JSONL telemetry validation) and `--network none` offline Docker execution on every push and pull request to `main`.
 
 ---
 

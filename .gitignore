@@ -15,10 +15,11 @@ wafer-venv/
 outputs/checkpoints/
 outputs/trt/
 
-# ONNX exports (keep only wafer_edge_cam.onnx tracked for C++ CI parity verification)
+# ONNX exports (keep wafer_edge_cam.onnx and INT8 Q/DQ ONNX tracked for CI & offline Docker)
 !outputs/onnx/
 outputs/onnx/*
 !outputs/onnx/wafer_edge_cam.onnx
+!outputs/onnx/wafer_edge_cam_int8.onnx
 
 # C++ build directory
 cpp/build/
