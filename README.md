@@ -1,4 +1,4 @@
-# wafer-defect-edge
+# wafer defect edge
 
 [![C++17 ONNX Runtime CI](https://github.com/Lord-Skywalker/wafer-defect-edge/actions/workflows/cpp_ci.yml/badge.svg)](https://github.com/Lord-Skywalker/wafer-defect-edge/actions/workflows/cpp_ci.yml)
 
