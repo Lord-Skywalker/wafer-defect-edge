@@ -1,0 +1,36 @@
+name: C++ Edge Inference CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download and verify ONNX Runtime 1.32.0
+        run: |
+          ORT_TGZ="onnxruntime-linux-x64-1.32.0.tgz"
+          ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/${ORT_TGZ}"
+          EXPECTED_SHA256="bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503"
+          curl -fsSL -o "${ORT_TGZ}" "${ORT_URL}"
+          echo "${EXPECTED_SHA256}  ${ORT_TGZ}" | sha256sum -c -
+          tar -xzf "${ORT_TGZ}"
+          echo "ONNXRUNTIME_ROOT=${PWD}/onnxruntime-linux-x64-1.32.0" >> "${GITHUB_ENV}"
+
+      - name: Configure and build C++ inference runner
+        run: |
+          cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT="${ONNXRUNTIME_ROOT}"
+          cmake --build cpp/build --parallel
+
+      - name: Run C++ vs Python ORT parity verification
+        run: |
+          ./cpp/build/wafer_infer \
+            --model outputs/onnx/wafer_edge_cam.onnx \
+            --fixture cpp/fixtures/test_9wafers.bin

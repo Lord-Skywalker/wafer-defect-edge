@@ -15,8 +15,13 @@ wafer-venv/
 outputs/checkpoints/
 outputs/trt/
 
-# ONNX exports (reproducible; ~7.8 MB FP32, ~4.0 MB FP16 each)
-outputs/onnx/
+# ONNX exports (keep only wafer_edge_cam.onnx tracked for C++ CI parity verification)
+!outputs/onnx/
+outputs/onnx/*
+!outputs/onnx/wafer_edge_cam.onnx
+
+# C++ build directory
+cpp/build/
 
 # One-off preprocessing sanity images
 outputs/check/

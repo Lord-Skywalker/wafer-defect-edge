@@ -1,5 +1,7 @@
 # wafer-defect-edge
 
+[![C++17 ONNX Runtime CI](https://github.com/Lord-Skywalker/wafer-defect-edge/actions/workflows/cpp_ci.yml/badge.svg)](https://github.com/Lord-Skywalker/wafer-defect-edge/actions/workflows/cpp_ci.yml)
+
 End-to-end wafer defect classification, native Forward-Pass CAM localization, Bayesian prior de-biasing, TensorRT 11.5 FP16 deployment, and SPC lot-level drift monitoring on WM-811K (`64×64` square-padded 3-channel binary maps across 9 classes, split strictly by `lot_name` with zero lot leakage). The backbone (**WaferEdgeCNN**, `1,940,073` params) uses a `3→32` stride-1 stem (no max-pool) to preserve thin 1-pixel `Scratch` defects, 4 residual stages ending at `192 × 8 × 8`, and a single `GAP → Linear(192, 9)` head refactored identically into a `1×1` conv for single-pass `8×8` Forward-Pass CAM in C++/TensorRT.
 
 ---
@@ -109,6 +111,28 @@ Baseline `p_bar_val = 14.59%`, p-chart `UCL = 22.08%`, EWMA `λ = 0.3`, `L = 3.0
 1. **`BatchNorm2d` running-stat drift during `eval()`:** Early raw `eval()` accuracy collapsed sharply (e.g., `0.492` at epoch 2 in `raw_val_acc`) because batch-level variance under D4 augmentation and class-imbalanced weighting drifted the EMA buffers. Adding exact cumulative FP32 `recalibrate_bn` (`momentum=None` over a fixed unaugmented 20,480-sample `train` subset) before validation and checkpointing stabilized validation accuracy and Macro-F1 immediately.
 2. **GPU-resident training speedup:** Moving `train` and `val` `uint8` maps onto GPU once, switching to `channels_last` with `cudnn.benchmark = True`, replacing the masked `D4` loop (which caused 8 GPU→CPU syncs/batch) with three vectorized `torch.where` ops, and accumulating loss in a GPU `float64` scalar cut epoch time to ~83 s on an RTX 3050 Laptop GPU.
 3. **TensorRT 11.5 strongly-typed API:** TensorRT 11.5 removes legacy `BuilderFlag.FP16` and `IInt8EntropyCalibrator2` APIs. FP16 engines are built cleanly by fusing `Conv2d + BatchNorm2d` pairs in FP32 (`fuse_conv_bn_eval`, verified `< 1e-4`), exporting self-contained inline-weight FP16 ONNX graphs (opset `18`), reading tensor I/O metadata dynamically, and executing via `execute_async_v3`.
+
+---
+
+## Standalone C++17 Edge Runner (ONNX Runtime)
+
+A zero-Python, zero-PyTorch native C++17 binary (`cpp/src/main.cpp`, `cpp/CMakeLists.txt`) reads raw `(B, 64, 64)` `uint8` wafer maps, performs the exact `to_3ch_binary` encoding in C++, and executes the tracked `outputs/onnx/wafer_edge_cam.onnx` (`7.5 MB`, FP32) graph directly via ONNX Runtime (`CPUExecutionProvider`).
+
+- **Fixture parity (`cpp/fixtures/test_9wafers.bin`, 9 held-out `test` wafers, one per class):** `9/9` top-1 match, `0.00e+00` max logit diff, and `0.00e+00` max CAM diff vs. Python ONNX Runtime.
+
+| Batch | p50 (ms) | p95 (ms) | p99 (ms) | wafers/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4.263 | 6.567 | 7.106 | 230.8 |
+| 32 | 100.372 | — | — | 321.5 |
+| 256 | 567.664 | — | — | 444.1 |
+
+```bash
+cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=/path/to/onnxruntime-linux-x64-1.32.0
+cmake --build cpp/build --parallel
+./cpp/build/wafer_infer --model outputs/onnx/wafer_edge_cam.onnx --fixture cpp/fixtures/test_9wafers.bin --bench
+```
+
+`.github/workflows/cpp_ci.yml` compiles and verifies fixture parity on clean Ubuntu on every push and pull request to `main`.
 
 ---
 
