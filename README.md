@@ -2,7 +2,72 @@
 
 [![C++17 ONNX Runtime CI](https://github.com/Lord-Skywalker/wafer-defect-edge/actions/workflows/cpp_ci.yml/badge.svg)](https://github.com/Lord-Skywalker/wafer-defect-edge/actions/workflows/cpp_ci.yml)
 
-End-to-end wafer defect classification, native Forward-Pass CAM localization, Bayesian prior de-biasing, TensorRT 11.5 FP16 deployment, and SPC lot-level drift monitoring on WM-811K (`64×64` square-padded 3-channel binary maps across 9 classes, split strictly by `lot_name` with zero lot leakage). The backbone (**WaferEdgeCNN**, `1,940,073` params) uses a `3→32` stride-1 stem (no max-pool) to preserve thin 1-pixel `Scratch` defects, 4 residual stages ending at `192 × 8 × 8`, and a single `GAP → Linear(192, 9)` head refactored identically into a `1×1` conv for single-pass `8×8` Forward-Pass CAM in C++/TensorRT.
+An offline semiconductor inspection prototype that classifies wafer maps, highlights regions behind each prediction, and routes uncertain cases to manual review. It also measures die yield by lot and evaluates statistical process control (SPC) alerts on WM-811K.
+
+**[Read the four-page engineering case study](docs/semiconductor_engineering_case_study.pdf)** · [Run the dashboard](#offline-dashboard) · [Explore the investigation guide](docs/defect_investigation_guide.md)
+
+| Engineering question | Result | Scope |
+| --- | --- | --- |
+| How well does the model distinguish nine patterns? | **0.8985 Macro-F1** with calibrated FP32 | 17,296 held-out wafers, split by manufacturing lot |
+| Which pattern accounts for the most failing dies? | **Edge-Ring**, with 2,934,194 failing dies | Eight named defect patterns, excluding `none` |
+| What does additional review buy? | **95 → 53 escapes** as review rises from 2.49% to 4.70% | Validation only, confidence threshold raised from 75% to 90% |
+| How quickly can the model return a prediction and heatmap? | **0.752 ms median** for one prepared wafer map | TensorRT FP16 on an RTX 3050 Laptop GPU, including transfers |
+| Can a small shift be detected within ten windows? | **64.5%** with EWMA vs. **25.0%** with a p-chart | Simulated two-percentage-point increase, 200 trials |
+
+## Offline dashboard
+
+The [Streamlit dashboard](scripts/dashboard.py) runs locally on CPU using the calibrated ONNX model and saved reports. The [standalone C++ runner](#standalone-c17-edge-runner-onnx-runtime) runs independently of Streamlit.
+
+| View | What to explore |
+| --- | --- |
+| **Wafer Inspection** | Select a validation wafer by reference pattern and lot. Compare its processed 64×64 map with the masked class activation map (CAM), confidence, routing decision, and suggested checks. |
+| **Yield Analytics** | Filter lots by name or sample size and compare pattern frequency, failing-die counts, and yield distributions. |
+| **Process Monitoring** | Inspect saved SPC results and review workloads. Load a local C++ JSONL file to view quarantined wafers. |
+
+From the repository root in WSL2 Ubuntu 24.04, use the prepared dataset and saved reports described under [Reproducibility](#reproducibility-wsl2-ubuntu-2404). Install Streamlit once if needed, then open [localhost:8501](http://localhost:8501).
+
+```bash
+~/wafer-venv/bin/python -m pip install streamlit==1.69.0
+~/wafer-venv/bin/python -m streamlit run scripts/dashboard.py \
+  --server.address 127.0.0.1 --server.headless true --browser.gatherUsageStats false
+```
+
+## Manufacturing analysis
+
+### Die yield and Pareto analysis
+
+Across **172,950 labeled wafers in 10,762 lots**, 161,948,275 dies passed and 18,305,814 failed. [Yield analysis](scripts/yield_analysis.py) counts dies on the original maps before resizing, excludes background, and divides total passing dies by total tested dies. Pooled yield was **89.844%**.
+
+Edge-Ring contributed the most failing dies among named patterns, while Near-full had the lowest yield (**12.38%**, 149 wafers). The `none` class still contained 12,180,070 failing dies. It contributes to pooled yield but is excluded from both Pareto charts. These counts describe associations and cannot establish physical causes.
+
+[Wafer frequency](outputs/metrics/defect_pareto.png) · [Failing-die Pareto](outputs/metrics/failing_die_pareto.png) · [Yield distributions](outputs/metrics/yield_by_class.png) · [Class totals](outputs/metrics/yield_by_class.csv) · [Lot totals](outputs/metrics/lot_yield_summary.csv)
+
+### Defect escapes and false rejects
+
+The [threshold sweep](scripts/defect_escape_analysis.py) used only the **17,293 validation wafers** and the FP32 ONNX model. An escape is a defective wafer automatically accepted as clean. A false reject is a clean wafer automatically flagged as defective. Wafers below the confidence threshold enter review, whose final outcomes are unknown.
+
+| Confidence threshold | Escapes / 2,550 defective | False rejects / 14,743 clean | Manual reviews |
+| --- | ---: | ---: | ---: |
+| No review | 156 | 87 | 0 |
+| 75% (C++ default) | 95 | 22 | 430 (2.49%) |
+| 90% (validation candidate) | 53 | 6 | 812 (4.70%) |
+| 99% | 7 | 0 | 1,919 (11.10%) |
+
+With an assumed **5% review budget**, 90% minimized escapes among the thresholds tested. Compared with the default, this required 382 more reviews for 42 fewer automatic escapes and 16 fewer false rejects. Even at 99%, seven defective wafers passed automatically.
+
+[Review trade-off chart](outputs/metrics/defect_escape_tradeoff.png) · [Full validation results](outputs/metrics/defect_escape_analysis.json)
+
+### Root-cause investigation
+
+The [investigation guide](docs/defect_investigation_guide.md) covers all nine classes. For an Edge-Ring prediction, compare edge and interior failure rates, then look for corresponding radial variation in post-etch measurements. WM-811K lacks the linked equipment and metrology records needed to confirm a cause.
+
+The [report generator](scripts/generate_investigation_report.py) uses a [literature-backed knowledge base](config/defect_knowledge.json) and accepts a single record from C++ telemetry. The fixture runner uses `LOT-0001` as a placeholder. Verify lot identity before grouping records.
+
+## Model and data
+
+The pipeline splits WM-811K by `lotName` using stratified group folds so no manufacturing lot crosses splits. It pads each map to a square and uses max pooling on the defect mask when downsampling to 64×64 to preserve one-pixel scratches. The model receives three binary channels for background, passing dies, and failing dies.
+
+**WaferEdgeCNN** has 1,940,073 parameters, a `3→32` stride-1 stem without max pooling, and four residual stages ending at `192 × 8 × 8`. A single `GAP → Linear(192, 9)` head converts to an equivalent `1×1` convolution for single-pass `8×8` CAM in C++ and TensorRT without backpropagation.
 
 ---
 
@@ -88,6 +153,8 @@ Measured on **NVIDIA GeForce RTX 3050 Laptop GPU (4 GB)** under **WSL2 Ubuntu 24
 
 ## SPC Lot-Level Defect-Rate Drift Monitoring
 
+The monitor averages `1 − P(none)` across each lot. This estimates wafer defect prevalence separately from measured die yield. The analysis sorts lot identifiers, so the sequence does not establish production chronology. The detection trials below use simulated shifts.
+
 ![SPC Drift Monitor v2](outputs/metrics/spc_drift_monitor_v2.png)
 
 - **Real `lot_name` overdispersion:** `val` has `1,074` lots (`702` with `n ≥ 10`, median `23`, mean `16.1`, max `25`); `test` has `1,077` lots (`706` with `n ≥ 10`, median `23`, mean `16.1`, max `25`). Real fab lots violate i.i.d. assumptions due to between-lot clustering (`mean(z²) = 10.79`, global `std(z) = 3.24` on `val`).
@@ -155,6 +222,14 @@ cmake --build cpp/build --parallel
 ./cpp/build/wafer_infer --model outputs/onnx/wafer_edge_cam.onnx --fixture cpp/fixtures/test_9wafers.bin --bench
 ```
 
+To generate a local dashboard queue and print investigation notes for the first record, run the following from the repository root in WSL2 after building the runner.
+
+```bash
+./cpp/build/wafer_infer --model outputs/onnx/wafer_edge_cam.onnx \
+  --fixture cpp/fixtures/test_9wafers.bin --telemetry-out telemetry.jsonl
+~/wafer-venv/bin/python scripts/generate_investigation_report.py telemetry.jsonl --line 1
+```
+
 ### Offline Multi-Stage Edge Container (`Dockerfile`)
 
 ```bash
@@ -168,6 +243,17 @@ The 2-stage `ubuntu:24.04` image compiles `wafer_infer` in the builder stage and
 
 ## Reproducibility (WSL2 Ubuntu 24.04)
 
+**Dashboard and analysis.** Place the WM-811K pickle at `data/LSWMD.pkl`. Run preparation once to generate the validation inputs under `data/processed/`. The next two commands regenerate the yield and review reports using the original maps and the included FP32 ONNX model, respectively. The dashboard reads the saved SPC report and chart directly.
+
+```bash
+cd /mnt/d/agy2-projects/wafer-defect-edge
+~/wafer-venv/bin/python scripts/prepare_data.py
+~/wafer-venv/bin/python scripts/yield_analysis.py
+~/wafer-venv/bin/python scripts/defect_escape_analysis.py --max-review-pct 5
+```
+
+**Training and GPU benchmarks.** To reproduce the model and SPC pipeline after preparation, use the CUDA and TensorRT environment described above.
+
 ```bash
 cd /mnt/d/agy2-projects/wafer-defect-edge
 ~/wafer-venv/bin/python scripts/train_baseline.py
@@ -176,6 +262,7 @@ cd /mnt/d/agy2-projects/wafer-defect-edge
 ~/wafer-venv/bin/python scripts/eval_e2e_and_visuals.py
 ~/wafer-venv/bin/python scripts/final_eval_and_spc.py
 ~/wafer-venv/bin/python scripts/fix_spc_monitor.py
+~/wafer-venv/bin/python scripts/quantize_and_bench_int8.py
 ```
 
-Environment dependencies for WSL2 are pinned in `requirements-wsl.txt`. All ML/training/evaluation Python commands must run in WSL2 using `~/wafer-venv/bin/python` (see [AGENTS.md](AGENTS.md)).
+Core WSL2 packages are pinned in [requirements-wsl.txt](requirements-wsl.txt). Install ONNX Runtime separately for CPU inference (`onnxruntime==1.32.0` in the benchmarks) and Streamlit for the dashboard. All ML, training, and evaluation commands use `~/wafer-venv/bin/python` in WSL2 (see [AGENTS.md](AGENTS.md)).

@@ -1,0 +1,68 @@
+{
+  "sources": {
+    "spatial": {
+      "title": "Dong, Chen & Wang, Wafer yield prediction using derived spatial variables, introduction",
+      "url": "https://doi.org/10.1002/qre.2192"
+    },
+    "test": {
+      "title": "Process Optimization to Improve Known-Good-Die (KGD) Test Accuracy and Wafer Final Yield, CS MANTECH, GaAs case study",
+      "url": "https://csmantech.org/wp-content/acfrcwduploads/field_5e8cddf5ddd10/post_2969/10.4_057.pdf"
+    }
+  },
+  "patterns": {
+    "none": {
+      "question": "Could a small cluster be hidden among scattered failures?",
+      "check": "Count failing dies on the original map. Compare yield and local clusters with similar wafers, even when confidence is high.",
+      "evidence": "A recurring cluster or unusual yield warrants review. This label does not guarantee zero failing dies.",
+      "source": "spatial"
+    },
+    "Edge-Ring": {
+      "question": "Could edge etch variation explain the ring?",
+      "check": "Compare failure rates in the outer band and interior. Overlay any available post-etch depth or critical dimension measurements.",
+      "evidence": "Look for a matching radial deviation on affected wafers and its absence on comparable wafers from another chamber.",
+      "source": "spatial"
+    },
+    "Edge-Loc": {
+      "question": "Does the affected edge sector coincide with a handling contact?",
+      "check": "Align maps by notch using verified orientation records. Compare the affected sector with edge inspection images and handler contact locations.",
+      "evidence": "Repeated marks at the same contact location support a handling investigation. Without orientation data, leave the angular match unresolved.",
+      "source": "spatial"
+    },
+    "Center": {
+      "question": "Is a center-to-edge film thickness difference plausible?",
+      "check": "Compare the fraction of failed dies near the center with surrounding bands. Check deposition thickness profiles for the same wafers.",
+      "evidence": "Compare the central thickness deviation with unaffected wafers of the same product. A similar profile on both weakens this explanation.",
+      "source": "spatial"
+    },
+    "Loc": {
+      "question": "Does the local cluster coincide with a physical anomaly?",
+      "check": "Register the cluster coordinates against inline inspection maps. Compare the same region on other wafers.",
+      "evidence": "A matching inspection site is a candidate for microscopy. Repeated failures at one test site also warrant a probe check.",
+      "source": "spatial"
+    },
+    "Scratch": {
+      "question": "Could handling have left a physical scratch?",
+      "check": "Trace the line on the original map. Compare optical inspection images before and after suspected handling steps.",
+      "evidence": "Look for a surface mark matching the line and identify when it first appeared. A line of electrical failures alone cannot establish abrasion.",
+      "source": "spatial"
+    },
+    "Random": {
+      "question": "Could intermittent probe contact account for scattered failures?",
+      "check": "Group failures by probe site and test bin. Compare first-pass results with existing retest records.",
+      "evidence": "Recovery concentrated at one probe site supports a contact check. Persistent failures at the same dies warrant physical inspection.",
+      "source": "test"
+    },
+    "Donut": {
+      "question": "Does a film thickness deviation follow the failed annulus?",
+      "check": "Compute failures per tested die in concentric bands. Compare the peak radius with radial film measurements.",
+      "evidence": "Check for a matching peak between the center and rim across affected wafers. Raw counts can rise simply because a band contains more dies.",
+      "source": "spatial"
+    },
+    "Near-full": {
+      "question": "Could a shared test setup issue mimic widespread die failure?",
+      "check": "Verify the test program revision, dominant failing bin and tester logs. Compare a known-good reference and any independent retest.",
+      "evidence": "If the reference also fails, investigate the setup. If only affected wafers fail across testers, compare their process histories.",
+      "source": "test"
+    }
+  }
+}

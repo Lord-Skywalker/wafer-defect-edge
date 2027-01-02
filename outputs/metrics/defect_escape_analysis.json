@@ -1,0 +1,93 @@
+{
+  "split": "val",
+  "model": "outputs/onnx/wafer_edge_cam.onnx",
+  "wafers": 17293,
+  "clean": 14743,
+  "defective": 2550,
+  "pre_review_macro_f1": 0.9084746356176213,
+  "pre_review_recall": {
+    "none": 0.9940988943905582,
+    "Edge-Ring": 0.981404958677686,
+    "Edge-Loc": 0.8497109826589595,
+    "Center": 0.9277389277389277,
+    "Loc": 0.766016713091922,
+    "Scratch": 0.8487394957983193,
+    "Random": 0.9069767441860465,
+    "Donut": 0.9272727272727272,
+    "Near-full": 1.0
+  },
+  "routing": "Review below threshold. Reviewed wafers count toward denominators only for error rates.",
+  "denominators": {
+    "escape_pct": "defective",
+    "false_reject_pct": "clean",
+    "review_pct": "wafers"
+  },
+  "max_review_pct": 5.0,
+  "selection": "Minimize escapes, then false rejects, then reviews within budget.",
+  "selected_threshold": 0.9,
+  "sweep": [
+    {
+      "threshold": 0.0,
+      "escapes": 156,
+      "escape_pct": 6.117647058823529,
+      "false_rejects": 87,
+      "false_reject_pct": 0.5901105609441769,
+      "reviews": 0,
+      "review_pct": 0.0
+    },
+    {
+      "threshold": 0.7,
+      "escapes": 110,
+      "escape_pct": 4.313725490196078,
+      "false_rejects": 33,
+      "false_reject_pct": 0.22383504035813606,
+      "reviews": 345,
+      "review_pct": 1.9950268894928582
+    },
+    {
+      "threshold": 0.75,
+      "escapes": 95,
+      "escape_pct": 3.7254901960784315,
+      "false_rejects": 22,
+      "false_reject_pct": 0.14922336023875737,
+      "reviews": 430,
+      "review_pct": 2.4865552535708093
+    },
+    {
+      "threshold": 0.8,
+      "escapes": 79,
+      "escape_pct": 3.0980392156862746,
+      "false_rejects": 17,
+      "false_reject_pct": 0.11530896018449434,
+      "reviews": 526,
+      "review_pct": 3.0416931706470827
+    },
+    {
+      "threshold": 0.9,
+      "escapes": 53,
+      "escape_pct": 2.0784313725490198,
+      "false_rejects": 6,
+      "false_reject_pct": 0.04069728006511565,
+      "reviews": 812,
+      "review_pct": 4.695541548603481
+    },
+    {
+      "threshold": 0.95,
+      "escapes": 32,
+      "escape_pct": 1.2549019607843137,
+      "false_rejects": 0,
+      "false_reject_pct": 0.0,
+      "reviews": 1128,
+      "review_pct": 6.522870525646216
+    },
+    {
+      "threshold": 0.99,
+      "escapes": 7,
+      "escape_pct": 0.27450980392156865,
+      "false_rejects": 0,
+      "false_reject_pct": 0.0,
+      "reviews": 1919,
+      "review_pct": 11.096975654889262
+    }
+  ]
+}
